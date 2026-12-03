@@ -14,7 +14,8 @@ import '../componentes.dart';
 import 'publicar_vm.dart';
 
 class PublicarPage extends StatefulWidget {
-  const PublicarPage({super.key, this.equipoId});
+  const PublicarPage({super.key, this.equipoId, this.borrador});
+  final Map<String, dynamic>? borrador;
 
   /// null = publicar un equipo nuevo; con id = editar ese equipo.
   final String? equipoId;
@@ -41,12 +42,15 @@ class _PublicarPageState extends State<PublicarPage> {
     _mapasActivos = c.mapasActivos;
     vm = PublicarViewModel(
       equipoId: widget.equipoId,
+      borrador: widget.borrador,
+      pendientes: c.pendientes,
       equipos: c.equipos,
       ubicacion: c.ubicacion,
       analizador: c.analizadorFoto,
       buscador: c.buscadorDirecciones,
     );
-    if (!vm.cargandoEquipo) _camposRellenados = true;
+    if (!vm.cargandoEquipo && widget.borrador == null) _camposRellenados = true;
+    if (widget.borrador != null) _alCambiar();
     vm.addListener(_alCambiar);
   }
 

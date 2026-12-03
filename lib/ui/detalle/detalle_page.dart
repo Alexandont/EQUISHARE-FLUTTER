@@ -34,6 +34,7 @@ class _DetallePageState extends State<DetallePage> {
       equipoId: widget.equipoId,
       equipos: c.equipos,
       reservas: c.reservas,
+      pendientes: c.pendientes,
       favoritos: c.favoritos,
       auth: c.auth,
       reloj: c.reloj,
@@ -336,6 +337,7 @@ class _DialogoCotizacion extends StatelessWidget {
               'Puedes cancelar sin costo hasta 12 horas antes de la entrega; después se cobra el 20 %.',
               style: tema.textTheme.bodySmall,
             ),
+            if (vm.estimada) const Text('Cotización local estimada. El servidor comprobará el precio y la disponibilidad al recibir tu solicitud.'),
             if (ocupado) const Padding(padding: EdgeInsets.only(top: 12), child: LinearProgressIndicator()),
           ],
         ),
@@ -358,7 +360,7 @@ class _DialogoCotizacion extends StatelessWidget {
                   final ok = await vm.confirmarReserva();
                   if (ok) navegador.pop();
                 },
-          child: const Text('Confirmar reserva'),
+          child: Text(vm.estimada ? 'Enviar al reconectar' : 'Confirmar reserva'),
         ),
       ],
     );

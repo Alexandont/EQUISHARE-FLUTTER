@@ -1,4 +1,6 @@
 import 'dart:typed_data';
+import 'dart:convert';
+import '../../data/pendientes.dart';
 
 import '../../domain/compat_kotlin.dart';
 import '../../domain/ia/clasificador_equipo.dart';
@@ -35,6 +37,8 @@ class IaNoDisponible extends RevisionIa {
 class PublicarViewModel extends ModeloVista {
   PublicarViewModel({
     this.equipoId,
+    this.pendientes,
+    this.borrador,
     required EquipoRepository equipos,
     required ProveedorUbicacion ubicacion,
     AnalizadorFoto analizador = const AnalizadorFotoNinguno(),
@@ -45,9 +49,30 @@ class PublicarViewModel extends ModeloVista {
         _buscador = buscador,
         cargandoEquipo = equipoId != null {
     final id = equipoId;
-    if (id != null) _cargarEquipo(id);
+    final op = borrador;
+    if (op != null) {
+      final d = op['datos'] as Map;
+      nombre = d['nombre'];
+      categoria = Categoria.desde(d['categoria']);
+      descripcion = d['descripcion'];
+      precio = d['precioDia'].toString();
+      lat = (d['lat'] as num).toDouble();
+      lng = (d['lng'] as num).toDouble();
+      direccion = d['direccion'];
+      visible = d['visible'];
+      fotoIdActual = d['fotoId'];
+      if (op['foto'] != null) {
+        fotoBytes = base64Decode(op['foto']);
+        fotoRutaLocal = 'borrador';
+      }
+      cargandoEquipo = false;
+    } else if (id != null) {
+      _cargarEquipo(id);
+    }
   }
 
+  final Pendientes? pendientes;
+  final Map<String, dynamic>? borrador;
   static const String direccionEncontrada =
       'Ubicamos la dirección en el mapa. Si hace falta, ajusta el punto tocando el mapa.';
   static const String direccionNoEncontrada =
@@ -285,7 +310,7 @@ class PublicarViewModel extends ModeloVista {
     avisar();
 
     var fotoId = fotoIdActual;
-    if (fotoRutaLocal != null && !_fotoYaSubida) {
+    if (pendientes == null && fotoRutaLocal != null && !_fotoYaSubida) {
       pasoGuardado = 'Validando la foto…';
       avisar();
       final subida = await _equipos.subirFoto(fotoBytes ?? Uint8List(0), fotoNombre ?? 'foto.jpg');
@@ -317,6 +342,20 @@ class PublicarViewModel extends ModeloVista {
       visible: visible,
     );
     final id = equipoId;
+    if (pendientes != null) {
+      try {
+        await pendientes!.guardar(id == null ? 'crear' : 'editar', nombre, entrada.toJson(),
+            entidad: id, corregir: borrador?['id'], foto: fotoRutaLocal == null ? null : fotoBytes);
+        guardadoOk = true;
+        mensaje = 'Equipo guardado para envío. Consulta el estado en Mis equipos.';
+      } catch (e) {
+        mensaje = e is FormatException ? e.message : 'No se pudo guardar en este dispositivo.';
+      }
+      guardando = false;
+      pasoGuardado = null;
+      if (!cerrado) avisar();
+      return;
+    }
     final r = id == null ? await _equipos.crear(entrada) : await _equipos.actualizar(id, entrada);
     if (cerrado) return;
     guardando = false;

@@ -5,6 +5,7 @@ import '../domain/mapa/agrupador.dart';
 import '../domain/modelos.dart';
 import '../domain/repositorios.dart';
 import '../domain/resultado.dart';
+import '../domain/reglas_negocio.dart';
 import 'almacen_local.dart';
 import 'cliente_api.dart';
 
@@ -50,6 +51,9 @@ class EquipoRepositoryApi implements EquipoRepository {
     _propios.valor = _leer(clavePropios);
   }
 
+  int _sesion = 0;
+  int _consultaCatalogo = 0;
+  FiltroCatalogo ultimoFiltro = const FiltroCatalogo();
   static const String claveCatalogo = 'equipos_CATALOGO';
   static const String clavePropios = 'equipos_PROPIOS';
 
@@ -73,6 +77,8 @@ class EquipoRepositoryApi implements EquipoRepository {
 
   @override
   Future<Resultado<void>> refrescarCatalogo(FiltroCatalogo filtro) async {
+    final consulta = ++_consultaCatalogo;
+    ultimoFiltro = filtro;
     final texto = filtro.texto.trim();
     final r = await _api.llamar<List<Equipo>>(() async {
       final datos = await _api.get('api/equipos', query: {
@@ -84,18 +90,39 @@ class EquipoRepositoryApi implements EquipoRepository {
       });
       return _items(datos).map(Equipo.fromJson).toList();
     });
-    if (r is Fallo<List<Equipo>>) return Fallo<void>(r.error);
-    await _guardar(claveCatalogo, _catalogo, (r as Exito<List<Equipo>>).datos);
+    if (consulta != _consultaCatalogo) return const Exito<void>(null);
+    if (r is Fallo<List<Equipo>>) {
+      if ([TipoError.sinConexion, TipoError.tiempoAgotado].contains(r.error.tipo)) {
+        final conocidos = {for (final e in [..._leer('catalogo_base'), ..._leer(claveCatalogo)]) e.id: e};
+        final ubicacion = filtro.ubicacion;
+        final locales = conocidos.values.where((e) =>
+          (filtro.categoria == null || e.categoria == filtro.categoria) &&
+          '${e.nombre} ${e.descripcion}'.toLowerCase().contains(texto.toLowerCase())).map((e) =>
+          ubicacion == null ? e : e.copyWith(distanciaKm: ReglasNegocio.distanciaKm(
+            ubicacion.lat, ubicacion.lng, e.lat, e.lng))).where((e) =>
+          ubicacion == null || filtro.radioKm == null || e.distanciaKm! <= filtro.radioKm!).toList();
+        if (ubicacion != null) locales.sort((a,b) => a.distanciaKm!.compareTo(b.distanciaKm!));
+        _catalogo.valor = locales;
+      }
+      return Fallo<void>(r.error);
+    }
+    final lista = (r as Exito<List<Equipo>>).datos;
+    if (texto.isEmpty && filtro.categoria == null && filtro.ubicacion == null) {
+      await _local.guardarLista('catalogo_base', lista.map((e) => e.toJson()).toList());
+    }
+    if (consulta == _consultaCatalogo) await _guardar(claveCatalogo, _catalogo, lista);
     return const Exito<void>(null);
   }
 
   @override
   Future<Resultado<void>> refrescarPropios() async {
+    final sesion = _sesion;
     final r = await _api.llamar<List<Equipo>>(() async {
       final datos = await _api.get('api/equipos/mios');
       return _items(datos).map(Equipo.fromJson).toList();
     });
     if (r is Fallo<List<Equipo>>) return Fallo<void>(r.error);
+    if (sesion != _sesion) return Fallo(ErrorApp(TipoError.noAutenticado));
     await _guardar(clavePropios, _propios, (r as Exito<List<Equipo>>).datos);
     return const Exito<void>(null);
   }
@@ -107,7 +134,7 @@ class EquipoRepositoryApi implements EquipoRepository {
       final tipo = r.error.tipo;
       if (tipo == TipoError.sinConexion || tipo == TipoError.tiempoAgotado) {
         // Sin conexión: se muestra la copia guardada si existe.
-        for (final e in [..._catalogo.valor, ..._propios.valor]) {
+        for (final e in [..._catalogo.valor, ..._propios.valor, ..._leer('catalogo_base')]) {
           if (e.id == id) return Exito<Equipo>(e);
         }
       }
@@ -172,6 +199,7 @@ class EquipoRepositoryApi implements EquipoRepository {
 
   /// Borra los equipos propios guardados (al cerrar sesión, por privacidad).
   Future<void> limpiarPropios() async {
+    _sesion++;
     _propios.valor = [];
     await _local.borrar(clavePropios);
   }
@@ -186,6 +214,7 @@ class ReservaRepositoryApi implements ReservaRepository {
 
   final ClienteApi _api;
   final AlmacenLocal _local;
+  int _sesion = 0;
   final Map<Rol, Observable<List<Reserva>>> _porRol = {};
 
   static String _clave(Rol rol) => 'reservas_${rol.codigo}';
@@ -197,12 +226,14 @@ class ReservaRepositoryApi implements ReservaRepository {
 
   @override
   Future<Resultado<void>> refrescarMias(Rol rol) async {
+    final sesion = _sesion;
     final r = await _api.llamar<List<Reserva>>(() async {
       final datos = await _api.get('api/reservas/mias', query: {'rol': rol.parametroApi});
       return _items(datos).map(Reserva.fromJson).toList();
     });
     if (r is Fallo<List<Reserva>>) return Fallo<void>(r.error);
     final datos = (r as Exito<List<Reserva>>).datos;
+    if (sesion != _sesion) return Fallo(ErrorApp(TipoError.noAutenticado));
     _observable(rol).valor = datos;
     await _local.guardarLista(_clave(rol), datos.map((e) => e.toJson()).toList());
     return const Exito<void>(null);
@@ -263,6 +294,7 @@ class ReservaRepositoryApi implements ReservaRepository {
 
   /// Borra las reservas guardadas (al cerrar sesión, por privacidad).
   Future<void> limpiar() async {
+    _sesion++;
     for (final rol in Rol.values) {
       _observable(rol).valor = [];
       await _local.borrar(_clave(rol));
@@ -308,13 +340,14 @@ class EmpresaRepositoryApi implements EmpresaRepository {
 }
 
 class AjustesRepositoryLocal implements AjustesRepository {
-  AjustesRepositoryLocal(this._local, {required this.probador});
+  AjustesRepositoryLocal(this._local, {required this.probador, this.uid});
 
   final AlmacenLocal _local;
   final Future<Resultado<String>> Function(String url) probador;
 
   static const String _claveUrl = 'url_servidor';
-  static const String _claveCategoria = 'categoria_filtro';
+  final String? Function()? uid;
+  String get _claveCategoria => 'categoria_filtro_${uid?.call() ?? 'local'}';
   static const String _claveBienvenida = 'bienvenida_vista';
   static const String _claveTipoMapa = 'tipo_mapa';
 
@@ -322,13 +355,13 @@ class AjustesRepositoryLocal implements AjustesRepository {
   String get urlServidor => _local.leerAjuste(_claveUrl) ?? Config.urlServidorPorDefecto;
 
   @override
-  Categoria? get categoriaFiltro => Categoria.desde(_local.leerAjuste(_claveCategoria));
+  Categoria? get categoriaFiltro => Categoria.desde(_local.leerAjuste(_claveCategoria) ?? _local.leerAjuste('categoria_filtro'));
 
   @override
   Future<void> guardarUrlServidor(String url) => _local.guardarAjuste(_claveUrl, url);
 
   @override
-  Future<void> guardarCategoriaFiltro(Categoria? categoria) => _local.guardarAjuste(_claveCategoria, categoria?.codigo);
+  Future<void> guardarCategoriaFiltro(Categoria? categoria) => _local.guardarAjuste(_claveCategoria, categoria?.codigo ?? 'TODAS');
 
   @override
   Future<Resultado<String>> probarServidor(String url) => probador(url);

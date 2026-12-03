@@ -27,6 +27,7 @@ class ClienteApi {
     required this.urlBase,
     required this.token,
     this.alResultadoRed,
+    this.claveOperacion,
     http.Client? cliente,
   }) : _http = cliente ?? http.Client();
 
@@ -37,6 +38,11 @@ class ClienteApi {
   final void Function(bool enLinea)? alResultadoRed;
 
   final http.Client _http;
+  final String? claveOperacion;
+
+  ClienteApi paraOperacion(String base, String credencial, String clave) => ClienteApi(
+    urlBase: () => base, token: () async => credencial, claveOperacion: clave, cliente: _http,
+  );
 
   static const Duration _limite = Duration(seconds: 20);
   static const Duration _limiteSubida = Duration(seconds: 60);
@@ -52,6 +58,7 @@ class ClienteApi {
 
   Future<Map<String, String>> _cabeceras({bool conJson = false}) async {
     final cabeceras = <String, String>{'Accept': 'application/json'};
+    if (claveOperacion != null) cabeceras['Idempotency-Key'] = claveOperacion!;
     if (conJson) cabeceras['Content-Type'] = 'application/json; charset=utf-8';
     final t = await token();
     if (t != null) cabeceras['Authorization'] = 'Bearer $t';

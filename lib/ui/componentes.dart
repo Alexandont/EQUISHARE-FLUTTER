@@ -1,4 +1,7 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../contenedor.dart';
 
 import '../domain/compat_kotlin.dart';
 import '../domain/formato.dart';
@@ -131,7 +134,7 @@ class BannerSinConexion extends StatelessWidget {
   }
 }
 
-class ImagenEquipo extends StatelessWidget {
+class ImagenEquipo extends StatefulWidget {
   const ImagenEquipo({
     super.key,
     required this.url,
@@ -150,22 +153,42 @@ class ImagenEquipo extends StatelessWidget {
   final double radio;
 
   @override
+  State<ImagenEquipo> createState() => _ImagenEquipoState();
+}
+
+class _ImagenEquipoState extends State<ImagenEquipo> {
+  String? clave;
+  Future<Uint8List>? imagen;
+  @override
   Widget build(BuildContext context) {
     final esquema = Theme.of(context).colorScheme;
-    final icono = Center(child: Icon(iconoCategoria(categoria), size: 36, color: esquema.onSurfaceVariant));
-    final direccion = url;
+    final icono = Center(child: Icon(iconoCategoria(widget.categoria), size: 36, color: esquema.onSurfaceVariant));
+    final direccion = widget.url;
+    final c = context.watch<Contenedor?>();
+    final uid = c?.auth.sesionActual?.uid ?? '';
+    final nueva = '$uid|$direccion';
+    if (nueva != clave) {
+      clave = nueva;
+      imagen = direccion == null ? null : c?.fotos?.leer(direccion, uid);
+    }
     return ClipRRect(
-      borderRadius: BorderRadius.circular(radio),
+      borderRadius: BorderRadius.circular(widget.radio),
       child: Container(
-        width: ancho,
-        height: alto,
+        width: widget.ancho,
+        height: widget.alto,
         color: esquema.surfaceContainerHighest,
         child: direccion == null
             ? icono
-            : Image.network(
+             : imagen != null
+                ? FutureBuilder<Uint8List>(key: ValueKey(clave), future: imagen, builder: (context, estado) {
+                    final bytes = estado.data;
+                    return bytes == null ? icono : Image.memory(bytes, fit: BoxFit.cover,
+                      semanticLabel: widget.descripcion, errorBuilder: (_, error, stack) => icono);
+                  })
+                : Image.network(
                 direccion,
                 fit: BoxFit.cover,
-                semanticLabel: descripcion,
+                semanticLabel: widget.descripcion,
                 errorBuilder: (context, error, stackTrace) => icono,
               ),
       ),

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../contenedor.dart';
+import '../../data/pendientes.dart';
 import '../../domain/formato.dart';
 import '../../domain/modelos.dart';
 import '../../domain/repositorios.dart';
@@ -55,6 +56,14 @@ class PanelViewModel extends ModeloVista {
 mixin _ConPanel<T extends StatefulWidget> on State<T> {
   late final PanelViewModel vm;
   bool _propio = false;
+  Pendientes? cola;
+  int confirmaciones = 0;
+
+  void alSincronizar() {
+    if (cola!.confirmaciones == confirmaciones) return;
+    confirmaciones = cola!.confirmaciones;
+    vm.cargar();
+  }
 
   PanelViewModel? get vmDado;
 
@@ -68,11 +77,15 @@ mixin _ConPanel<T extends StatefulWidget> on State<T> {
       final c = context.read<Contenedor>();
       vm = PanelViewModel(c.empresas, c.favoritos);
       _propio = true;
+      cola = c.pendientes;
+      confirmaciones = cola?.confirmaciones ?? 0;
+      cola?.addListener(alSincronizar);
     }
   }
 
   @override
   void dispose() {
+    cola?.removeListener(alSincronizar);
     if (_propio) vm.dispose();
     super.dispose();
   }

@@ -17,13 +17,14 @@ import 'dialogo_servidor.dart';
 enum DialogoCuenta { editarDatos, cambiarContrasena, eliminarCuenta }
 
 class PerfilViewModel extends ModeloVista {
-  PerfilViewModel(this._empresas, this._auth, this._favoritos, this._limpiarDatosLocales)
+  PerfilViewModel(this._empresas, this._auth, this._favoritos, this._limpiarDatosLocales, [this.borrarPendientes])
       : email = _auth.sesionActual?.email,
         esDemo = _auth.esModoDemo,
         correoVerificado = _auth.sesionActual?.correoVerificado ?? false {
     cargar();
   }
 
+  final Future<void> Function()? borrarPendientes;
   final EmpresaRepository _empresas;
   final AuthRepository _auth;
   final FavoritosRepository _favoritos;
@@ -151,6 +152,7 @@ class PerfilViewModel extends ModeloVista {
     falla ??= (await _empresas.eliminarMiCuenta()).errorONull?.mensaje;
     falla ??= (await _favoritos.borrarMisDatos()).errorONull?.mensaje;
     if (falla == null) {
+      await borrarPendientes?.call();
       await _limpiarDatosLocales();
       falla = (await _auth.eliminarUsuario()).errorONull?.mensaje;
     }
@@ -183,7 +185,7 @@ class _PerfilPageState extends State<PerfilPage> {
   void initState() {
     super.initState();
     final c = context.read<Contenedor>();
-    vm = PerfilViewModel(c.empresas, c.auth, c.favoritos, c.limpiarDatosDeSesion);
+    vm = PerfilViewModel(c.empresas, c.auth, c.favoritos, c.limpiarDatosDeSesion, c.pendientes?.borrarCuenta);
     vm.addListener(_alCambiar);
   }
 

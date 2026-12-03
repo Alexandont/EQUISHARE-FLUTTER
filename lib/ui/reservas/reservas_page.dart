@@ -11,6 +11,7 @@ import '../../domain/repositorios.dart';
 import '../../domain/resultado.dart';
 import '../../domain/validadores.dart';
 import '../componentes.dart';
+import '../pendientes_widget.dart';
 import '../modelo_vista.dart';
 
 class ReservasViewModel extends ModeloVista {
@@ -209,6 +210,7 @@ class _ReservasPageState extends State<ReservasPage> {
                 onSelectionChanged: (seleccion) => vm.cambiarRol(seleccion.first),
               ),
             ),
+            if (vm.rol == Rol.arrendatario) const ListaPendientes(reservas: true),
             BannerSinConexion(visible: !vm.enLinea),
             if (vm.cargando && vm.reservas.isNotEmpty) const LinearProgressIndicator(),
             Expanded(child: _contenido()),

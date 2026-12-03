@@ -9,6 +9,7 @@ import '../../domain/modelos.dart';
 import '../../domain/repositorios.dart';
 import '../../domain/resultado.dart';
 import '../componentes.dart';
+import '../pendientes_widget.dart';
 import '../modelo_vista.dart';
 import '../publicar/publicar_page.dart';
 
@@ -126,7 +127,17 @@ class _MisEquiposPageState extends State<MisEquiposPage> {
         ],
       ),
     );
-    if (si == true) vm.eliminar(equipo);
+    if (si != true || !mounted) return;
+    final cola = context.read<Contenedor>().pendientes;
+    if (cola == null) {
+      await vm.eliminar(equipo);
+      return;
+    }
+    try {
+      await cola.guardar('retirar', equipo.nombre, {}, entidad: equipo.id);
+    } catch (_) {
+      if (mounted) mostrarMensaje(context, 'No se pudo guardar la solicitud de retiro.');
+    }
   }
 
   @override
@@ -145,6 +156,7 @@ class _MisEquiposPageState extends State<MisEquiposPage> {
         listenable: vm,
         builder: (context, _) => Column(
           children: [
+            const ListaPendientes(),
             BannerSinConexion(visible: !vm.enLinea),
             if (vm.cargando && vm.equipos.isNotEmpty) const LinearProgressIndicator(),
             if (widget.encabezado != null) widget.encabezado!,

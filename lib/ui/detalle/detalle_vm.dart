@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../data/pendientes.dart';
 
 import '../../domain/modelos.dart';
 import '../../domain/reglas_negocio.dart';
@@ -9,6 +10,7 @@ import '../modelo_vista.dart';
 class DetalleViewModel extends ModeloVista {
   DetalleViewModel({
     required this.equipoId,
+    this.pendientes,
     required EquipoRepository equipos,
     required ReservaRepository reservas,
     required FavoritosRepository favoritos,
@@ -26,6 +28,8 @@ class DetalleViewModel extends ModeloVista {
     cargar();
   }
 
+  final Pendientes? pendientes;
+  bool estimada = false;
   final String equipoId;
   final EquipoRepository _equipos;
   final ReservaRepository _reservas;
@@ -100,6 +104,7 @@ class DetalleViewModel extends ModeloVista {
     seleccionFin = fin;
     cotizacion = ReglasNegocio.cotizar(actual.precioDia, inicio, fin);
     errorSeleccion = null;
+    estimada = false;
     cotizando = true;
     avisar();
     _confirmarCotizacion(inicio, fin);
@@ -116,6 +121,9 @@ class DetalleViewModel extends ModeloVista {
       } else {
         _descartar('El equipo ya no está disponible en esas fechas.');
       }
+    } else if (pendientes != null &&
+        [TipoError.sinConexion, TipoError.tiempoAgotado].contains(r.errorONull?.tipo)) {
+      estimada = true;
     } else {
       _descartar(r.errorONull?.mensaje);
     }
@@ -142,6 +150,24 @@ class DetalleViewModel extends ModeloVista {
     if (inicio == null || fin == null || reservando) return false;
     reservando = true;
     avisar();
+    final cola = pendientes;
+    if (cola != null) {
+      try {
+        await cola.guardar('reservar', equipo!.nombre, {
+          'equipoId': equipoId, 'fechaInicio': Fechas.aIso(inicio),
+          'fechaFin': Fechas.aIso(fin), 'totalAceptado': cotizacion!.total,
+        });
+        _descartar(null);
+        mensaje = 'Solicitud guardada. Revisa su estado en Reservas.';
+        return true;
+      } catch (_) {
+        mensaje = 'No se pudo guardar la solicitud.';
+        return false;
+      } finally {
+        reservando = false;
+        if (!cerrado) avisar();
+      }
+    }
     final r = await _reservas.crear(equipoId, Fechas.aIso(inicio), Fechas.aIso(fin));
     if (cerrado) return false;
     reservando = false;
